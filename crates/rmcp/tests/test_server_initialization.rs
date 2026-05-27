@@ -6,7 +6,7 @@ use common::handlers::TestServer;
 use rmcp::{
     ServerHandler, ServiceExt,
     model::{
-        ClientJsonRpcMessage, ProtocolVersion, ServerCapabilities, ServerInfo,
+        ClientJsonRpcMessage, ErrorCode, ProtocolVersion, ServerCapabilities, ServerInfo,
         ServerJsonRpcMessage, ServerResult,
     },
     transport::{IntoTransport, Transport},
@@ -332,4 +332,42 @@ async fn server_init_buffers_multiple_requests_before_initialized() {
         "server should initialize successfully with multiple buffered messages"
     );
     result.unwrap().cancel().await.unwrap();
+}
+
+fn second_init_request() -> ClientJsonRpcMessage {
+    msg(r#"{
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": { "name": "test-client", "version": "0.0.1" }
+        }
+    }"#)
+}
+
+// Server rejects a duplicate `initialize` request after the session is established.
+// Per the MCP spec, once initialized the server MUST return -32600 Invalid Request
+// for any further `initialize` calls.
+#[tokio::test]
+async fn server_rejects_duplicate_initialize() {
+    let (server_transport, client_transport) = tokio::io::duplex(4096);
+    let _server = tokio::spawn(async move { TestServer::new().serve(server_transport).await });
+    let mut client = IntoTransport::<rmcp::RoleClient, _, _>::into_transport(client_transport);
+
+    // First initialize must succeed.
+    do_initialize(&mut client).await;
+
+    // Second initialize must be rejected.
+    client.send(second_init_request()).await.unwrap();
+    let response = client.receive().await.unwrap();
+    assert!(
+        matches!(
+            response,
+            ServerJsonRpcMessage::Error(ref e)
+                if e.error.code == ErrorCode::INVALID_REQUEST
+        ),
+        "expected INVALID_REQUEST (-32600) for duplicate initialize, got: {response:?}"
+    );
 }

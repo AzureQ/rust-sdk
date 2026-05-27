@@ -184,9 +184,13 @@ macro_rules! server_handler_methods {
             request: InitializeRequestParams,
             context: RequestContext<RoleServer>,
         ) -> impl Future<Output = Result<InitializeResult, McpError>> + MaybeSendFuture + '_ {
-            if context.peer.peer_info().is_none() {
-                context.peer.set_peer_info(request);
+            if context.peer.peer_info().is_some() {
+                return std::future::ready(Err(McpError::invalid_request(
+                    "Session is already initialized",
+                    None,
+                )));
             }
+            context.peer.set_peer_info(request);
             std::future::ready(Ok(self.get_info()))
         }
         fn complete(

@@ -223,7 +223,9 @@ where
             ClientJsonRpcMessage::request(request, id),
         )));
     };
-    let (peer, peer_rx) = Peer::new(id_provider, Some(peer_info.params.clone()));
+    // Pass None so the handler's `initialize` method receives an uninitialized peer and can
+    // reject any subsequent duplicate initialize requests by checking peer_info().is_some().
+    let (peer, peer_rx) = Peer::new(id_provider, None);
     let context = RequestContext {
         ct: ct.child_token(),
         id: id.clone(),
